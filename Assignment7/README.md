@@ -2,8 +2,8 @@
 
 当前提交说明见 [Assignment7_code/README.md](Assignment7_code/README.md)，
 正式图片在 [Assignment7_code/images/](Assignment7_code/images/)。
-基础路径追踪与求交迁移已实现，本地结果包含 784×784、16 SPP 主图（作者记录 59 秒）
-及 32 SPP 对比图；多线程和 Microfacet 未实现，课程虚拟机仍待验证。
+基础路径追踪、求交迁移与简单多线程已实现。最新结果为 784×784、1024 SPP、
+20 线程，2026-11-18 实测 74.896 秒。16/32 SPP 历史图保留；Microfacet 未实现，课程虚拟机仍待验证。
 
 ## 提交材料
 
@@ -23,5 +23,6 @@
 - [框架函数讲解](Assignment7_框架函数讲解.md)
 - [castRay 实现任务拆解](Assignment7_castRay_实现任务拆解.md)
 - [castRay 检查、优化和条纹诊断](Assignment7_castRay_检查与优化建议.md)
+- [多线程实现、性能对照与 1024 SPP 结果](Assignment7_多线程与1024SPP渲染.md)
 
 学习笔记、`review_assets/`、原始课程 PDF 和本地构建目录不放入课程提交包。

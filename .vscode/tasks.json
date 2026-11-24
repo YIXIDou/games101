@@ -2,6 +2,42 @@
     "version": "2.0.0",
     "tasks": [
         {
+            "label": "FinalProject: Configure Debug",
+            "type": "process",
+            "command": "C:/msys64/ucrt64/bin/cmake.exe",
+            "args": ["--preset", "ucrt-debug"],
+            "options": {
+                "cwd": "${workspaceFolder}/FinalProject/finalproject_code",
+                "env": {"PATH": "C:/msys64/ucrt64/bin;${env:PATH}"}
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "FinalProject: Build Debug",
+            "type": "process",
+            "command": "C:/msys64/ucrt64/bin/cmake.exe",
+            "args": ["--build", "--preset", "ucrt-debug"],
+            "options": {
+                "cwd": "${workspaceFolder}/FinalProject/finalproject_code",
+                "env": {"PATH": "C:/msys64/ucrt64/bin;${env:PATH}"}
+            },
+            "dependsOn": "FinalProject: Configure Debug",
+            "problemMatcher": ["$gcc"],
+            "group": "build"
+        },
+        {
+            "label": "FinalProject: Check Environment",
+            "type": "process",
+            "command": "C:/msys64/ucrt64/bin/ctest.exe",
+            "args": ["--preset", "ucrt-debug"],
+            "options": {
+                "cwd": "${workspaceFolder}/FinalProject/finalproject_code",
+                "env": {"PATH": "C:/msys64/ucrt64/bin;${env:PATH}"}
+            },
+            "dependsOn": "FinalProject: Build Debug",
+            "problemMatcher": []
+        },
+        {
             "label": "Assignment7: Configure Debug",
             "type": "process",
             "command": "C:/msys64/ucrt64/bin/cmake.exe",

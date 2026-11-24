@@ -16,7 +16,8 @@
         "${workspaceFolder}/Assignment4/Assignment4_code",
         "${workspaceFolder}/Assignment5/Assignment5_code",
         "${workspaceFolder}/Assignment6/Assignment6_code",
-        "${workspaceFolder}/Assignment7/Assignment7_code"
+        "${workspaceFolder}/Assignment7/Assignment7_code",
+        "${workspaceFolder}/FinalProject/finalproject_code"
     ],
 
     "cmake.configureSettings": {

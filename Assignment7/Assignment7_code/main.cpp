@@ -6,6 +6,9 @@
 #include "global.hpp"
 #include <chrono>
 #include <string>
+#include <iomanip>
+#include <limits>
+#include <stdexcept>
 
 // In the main function of the program, we create the scene (create objects and
 // lights) as well as set the options for the render (image width and height,
@@ -13,16 +16,45 @@
 // function().
 int main(int argc, char** argv)
 {
-    const bool checkEnvironment = argc == 2 &&
-                                  std::string(argv[1]) == "--check-environment";
-    if (argc > 1 && !checkEnvironment)
+  try {
+    bool checkEnvironment = false;
+    RenderOptions options;
+    int width = 784, height = 784;
+    auto number = [](const std::string& value, unsigned long long maximum, bool zeroAllowed) {
+        if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos)
+            throw std::invalid_argument("Expected an unsigned integer: " + value);
+        auto parsed = std::stoull(value);
+        if ((!zeroAllowed && parsed == 0) || parsed > maximum)
+            throw std::invalid_argument("Numeric argument out of range: " + value);
+        return parsed;
+    };
+    for (int i = 1; i < argc; ++i)
     {
-        std::cerr << "Usage: RayTracing [--check-environment]\n";
-        return 2;
+        std::string argument = argv[i];
+        if (argument == "--check-environment") { checkEnvironment = true; continue; }
+        if (argument == "--help") {
+            std::cout << "Usage: RayTracing [--check-environment] [--spp N] [--threads N]\n"
+                         "                  [--width N] [--height N] [--seed N] [--output file.ppm]\n"
+                         "Defaults: 784x784, 128 SPP, automatic thread count, seed 10107.\n";
+            return 0;
+        }
+        if (argument != "--spp" && argument != "--threads" && argument != "--width" &&
+            argument != "--height" && argument != "--seed" && argument != "--output")
+            throw std::invalid_argument("Unknown option: " + argument);
+        if (++i >= argc) throw std::invalid_argument("Missing value for " + argument);
+        std::string value = argv[i];
+        if (argument == "--spp") options.spp = static_cast<int>(number(value, std::numeric_limits<int>::max(), false));
+        else if (argument == "--threads") options.threads = static_cast<unsigned int>(number(value, std::numeric_limits<unsigned int>::max(), true));
+        else if (argument == "--width") width = static_cast<int>(number(value, std::numeric_limits<int>::max(), false));
+        else if (argument == "--height") height = static_cast<int>(number(value, std::numeric_limits<int>::max(), false));
+        else if (argument == "--seed") options.seed = static_cast<std::uint32_t>(number(value, std::numeric_limits<std::uint32_t>::max(), true));
+        else {
+            if (value.empty()) throw std::invalid_argument("Output path cannot be empty.");
+            options.output = value;
+        }
     }
 
-    // Change the definition here to change resolution
-    Scene scene(784, 784);
+    Scene scene(width, height);
 
     Material* red = new Material(DIFFUSE, Vector3f(0.0f));
     red->Kd = Vector3f(0.63f, 0.065f, 0.05f);
@@ -71,20 +103,23 @@ int main(int argc, char** argv)
         }
         std::cout << "Environment check passed: " << scene.objects.size()
                   << " meshes, " << triangleCount << " triangles.\n"
-                  << "Intersection and path-tracing TODOs were not executed.\n";
+                  << "Rendering and intersection tests were not executed.\n";
         return 0;
     }
 
     Renderer r;
 
-    auto start = std::chrono::system_clock::now();
-    r.Render(scene);
-    auto stop = std::chrono::system_clock::now();
+    auto start = std::chrono::steady_clock::now();
+    r.Render(scene, options);
+    auto stop = std::chrono::steady_clock::now();
 
     std::cout << "Render complete: \n";
-    std::cout << "Time taken: " << std::chrono::duration_cast<std::chrono::hours>(stop - start).count() << " hours\n";
-    std::cout << "          : " << std::chrono::duration_cast<std::chrono::minutes>(stop - start).count() << " minutes\n";
-    std::cout << "          : " << std::chrono::duration_cast<std::chrono::seconds>(stop - start).count() << " seconds\n";
+    std::cout << std::fixed << std::setprecision(3)
+              << "Elapsed seconds: " << std::chrono::duration<double>(stop - start).count() << "\n";
 
     return 0;
+  } catch (const std::exception& error) {
+    std::cerr << "Error: " << error.what() << '\n';
+    return 1;
+  }
 }

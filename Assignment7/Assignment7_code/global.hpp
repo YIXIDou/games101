@@ -28,13 +28,21 @@ inline  bool solveQuadratic(const float &a, const float &b, const float &c, floa
     return true;
 }
 
+// Each worker owns its generator; no shared mutable RNG state.
+inline std::mt19937& random_generator()
+{
+    thread_local std::mt19937 generator;
+    return generator;
+}
+
+inline void seed_random_generator(std::mt19937::result_type seed)
+{
+    random_generator().seed(seed);
+}
+
 inline float get_random_float()
 {
-    std::random_device dev;
-    std::mt19937 rng(dev());
-    std::uniform_real_distribution<float> dist(0.f, 1.f); // distribution in range [1, 6]
-
-    return dist(rng);
+    return std::generate_canonical<float, 24>(random_generator());
 }
 
 inline void UpdateProgress(float progress)

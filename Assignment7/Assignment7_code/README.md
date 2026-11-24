@@ -12,32 +12,34 @@
 | BVH 遍历 | 已迁移，包围盒剪枝并返回最近有效交点 | `BVH.cpp`：`BVHAccel::getIntersection()` |
 | 基础 Path Tracing | 已实现直接光、间接反弹、可见光源、Russian Roulette | `Scene.cpp`：`Scene::castRay()` |
 | 数值处理 | 阴影射线使用起点偏移、有限区间和端点容差；检查距离与 PDF | `Scene.cpp`：直接光和反弹射线部分 |
-| 多线程（加分项） | 未实现；渲染循环为单线程 | — |
+| 多线程（加分项） | 已实现；`std::thread` 按行领取任务，独立写像素，进度输出加锁 | `Renderer.cpp`、`global.hpp` |
 | Microfacet（加分项） | 未实现；当前使用 DIFFUSE 材质 | — |
 
 本说明列出实现和本地验证情况，不将其等同于课程评分结果。
 
 ## 结果与参数
 
-主验收图为 **784×784、16 SPP**，满足原作业至少 512×512、8 SPP 的参数要求。
+最新结果为 **784×784、1024 SPP、20 线程**，2026-11-18 实测渲染 **74.896 秒**。
+原 16/32 SPP 图片保留供比较，均满足原作业至少 512×512、8 SPP 的参数要求。
 光源可直接看见，图中可观察到软阴影和红绿墙产生的间接颜色传递。
 
-![Cornell Box：784×784，16 SPP](images/cornell_box_784x784_16spp.png)
+![Cornell Box：784×784，1024 SPP，20 线程](images/cornell_box_784x784_1024spp_20threads_20261118.png)
 
 | 图片 | 分辨率 | 每像素采样 | 计算时间 | 说明 |
 | --- | --- | --- | --- | --- |
-| [主图 PNG](images/cornell_box_784x784_16spp.png) / [原始 PPM](images/cornell_box_784x784_16spp.ppm) | 784×784 | 16 | **59 秒** | 采样数和耗时由作者在整理提交时提供 |
+| [最新 PNG](images/cornell_box_784x784_1024spp_20threads_20261118.png) / [原始 PPM](images/cornell_box_784x784_1024spp_20threads_20261118.ppm) | 784×784 | 1024 | **74.896 秒** | 20 线程、种子 10107，Release 实测 |
+| [历史 PNG](images/cornell_box_784x784_16spp.png) / [原始 PPM](images/cornell_box_784x784_16spp.ppm) | 784×784 | 16 | **59 秒** | 采样数和耗时由作者在整理提交时提供 |
 | [补充对比 PNG](images/cornell_box_784x784_32spp.png) / [原始 PPM](images/cornell_box_784x784_32spp.ppm) | 784×784 | 32 | 未记录 | 采样数依据原保存文件名；用于观察增加 SPP 后的噪声变化 |
 
-两张 PNG 均由对应原始 PPM 直接转换，没有进行去噪或修图。
+PNG 均由对应原始 PPM 直接转换，没有进行去噪或修图。
 硬件：Intel Core i5-14600K；本地开发使用 Windows 11、MSYS2 UCRT64。
 59 秒为作者提供的历史渲染记录，本次未通过重新运行独立复测该时间。
 详细文件信息及 PPM SHA-256 见 [images/results.json](images/results.json)。
 
-**提交图参数与源码默认值有区别：**当前 `main.cpp` 为 784×784，
-`Renderer.cpp` 中 `spp=128`。重新运行会生成 128 SPP 的新图，不能把它的参数或耗时
-套用到上面的历史结果。复现 16 SPP 主图时，将 `spp` 设为 16 后重新构建。
-随机数未固定种子，重复运行不会逐像素一致。
+当前默认值为 784×784、128 SPP、自动线程数、种子 10107；SPP、线程数、尺寸、种子和
+输出路径都可通过命令行设置，不需要重新编译。最新图使用 `--spp 1024 --threads 20`。
+新实现每线程持有随机数生成器，并按行设置固定种子；同一程序和参数下改变线程数，
+像素结果可保持一致。历史图片使用不同的随机数实现，59 秒不用于计算本次多线程加速比。
 
 ## 算法说明
 
@@ -54,6 +56,22 @@
 此前背墙条纹主要来自过紧的灯点距离容差；当前改为有限长度阴影射线，并使用
 `rayOriginBias=1e-4` 与随距离调整的端点容差。
 
+### 多线程实现与实测
+
+工作线程通过原子计数器领取像素行，每行只由一个线程处理；线程之间不共享可变随机数状态，
+进度输出使用互斥锁，主线程等待全部工作线程结束后再写图。场景、BVH、材质在渲染时只读。
+
+同一套新随机数实现下，256×256、64 SPP、种子 10107 的实测为：
+
+| 线程数 | 耗时 |
+| --- | --- |
+| 1 | 5.889 秒 |
+| 20 | 0.532 秒 |
+
+两张 PPM 逐字节一致，本次对照约加速 **11.1 倍**。这是该小图的实测，不保证其他尺寸、
+硬件或场景具有同样加速比。随机数生成器由每次采样重新播种改为线程内复用，
+因此不能把全部性能变化归因于线程数。
+
 ## 编译与运行
 
 工程依赖 C++17 编译器和 CMake，不需要 OpenCV、Eigen 或 GPU SDK。
@@ -66,7 +84,7 @@ cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release
 cmake --build build-linux -j2
 ctest --test-dir build-linux --output-on-failure
 cd build-linux
-./RayTracing
+./RayTracing --spp 1024 --threads 0 --output ../images/cornell_box_1024spp_new.ppm
 ```
 
 源码工程最低 CMake 版本为 3.10。上述 Linux 命令是复现入口，
@@ -85,7 +103,7 @@ $env:PATH = 'C:/msys64/ucrt64/bin;' + $env:PATH
 
 Push-Location ./build-ucrt-release
 try {
-    & ./RayTracing.exe
+    & ./RayTracing.exe --spp 1024 --threads 0 --seed 10107 --output ../images/cornell_box_1024spp_new.ppm
 } finally {
     Pop-Location
 }
@@ -103,18 +121,29 @@ PPM 是 P6 二进制图片，转换成 PNG 时不要仅修改扩展名。
 
 | 参数 | 位置 | 当前源码值 |
 | --- | --- | --- |
-| 宽高 | `main.cpp`：`Scene scene(...)` | 784×784 |
-| SPP | `Renderer.cpp`：`int spp` | 128 |
+| 宽高 | `--width`、`--height`；默认值位于 `main.cpp` | 784×784 |
+| SPP | `--spp`；默认值位于 `Renderer.hpp::RenderOptions` | 128 |
+| 线程数 | `--threads`，0 为自动选择，1 为单线程 | 0 |
+| 随机种子 | `--seed` | 10107 |
+| 输出路径 | `--output`，已有文件会被覆盖，应选新文件名 | binary.ppm |
 | 视角 | `Scene.hpp`：`fov` | 40 度 |
 | RR 存活概率 | `Scene.hpp`：`RussianRoulette` | 0.8 |
 | 相机位置 | `Renderer.cpp`：`eye_pos` | `(278,273,-800)` |
 
-修改参数后需要重新编译；没有 `--spp` 或分辨率命令行选项。
+使用 `--help` 查看命令；上述命令行参数不需要重新编译。
 低分辨率、低 SPP 可用于调试；正式图片应保留符合要求的参数。
 
 ## 验证记录与适用边界
 
-2026-11-05 在本地以 UCRT64 GCC 16.2.0、CMake 4.4.2、Ninja 构建：
+2026-11-18 的多线程更新验证：
+
+- UCRT64 Debug、Release 均完成干净配置与构建，CTest 各 2/2 通过。
+- 新增单线程/4 线程固定种子渲染一致性测试，不只是检查模型加载。
+- 256×256、64 SPP 的单线程/20 线程 PPM 逐字节一致，非法零 SPP 参数被正确拒绝。
+- 784×784、1024 SPP、20 线程正式渲染完成，614,656 个输出像素全部为有限值，并已查看图片。
+- `--check-environment` 本身仍只检查启动、模型与 BVH；不代替完整渲染测试。
+
+2026-11-05 的历史验证记录：
 
 - 当前源码在独立 Release 构建目录中完成干净配置、编译和链接。
 - CTest 环境检查 1/1 通过，验证模型加载及 BVH 构建。
@@ -139,7 +168,9 @@ Homework7/
 ├── models/
 │   ├── cornellbox/
 │   └── bunny/
+├── tests/compare_threads.cmake
 └── images/
+    ├── cornell_box_784x784_1024spp_20threads_20261118.png / .ppm
     ├── cornell_box_784x784_16spp.png / .ppm
     ├── cornell_box_784x784_32spp.png / .ppm
     └── results.json

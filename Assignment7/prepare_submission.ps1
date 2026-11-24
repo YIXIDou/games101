@@ -32,11 +32,12 @@ foreach ($file in $sourceFiles) {
     Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $stageRoot $file.Name)
 }
 
-foreach ($folder in @('models', 'images')) {
+foreach ($folder in @('models', 'images', 'tests')) {
     $from = Join-Path $codeRoot $folder
     $to = Join-Path $stageRoot $folder
     foreach ($file in (Get-ChildItem -LiteralPath $from -Recurse -File)) {
         $allowed = if ($folder -eq 'models') { @('.obj', '.mtl', '.png', '.jpg', '.jpeg') }
+                   elseif ($folder -eq 'tests') { @('.cmake') }
                    else { @('.png', '.ppm', '.json', '.md') }
         if ($file.Extension.ToLowerInvariant() -notin $allowed) { continue }
         $relative = $file.FullName.Substring($from.Length).TrimStart([char[]]'\/')

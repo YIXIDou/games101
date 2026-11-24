@@ -27,6 +27,37 @@
       "timing_evidence": "not recorded",
       "original_file": "32次采样.ppm",
       "sha256_ppm": "5a2f6588e42baa1ad8380a519d03e8d91fdb5944e659f5cd298310ef8eec6a1a"
+    },
+    {
+      "ppm": "cornell_box_784x784_1024spp_20threads_20261118.ppm",
+      "png": "cornell_box_784x784_1024spp_20threads_20261118.png",
+      "width": 784,
+      "height": 784,
+      "spp": 1024,
+      "threads": 20,
+      "seed": 10107,
+      "render_seconds": 74.896,
+      "spp_evidence": "recorded command line and renderer log",
+      "timing_evidence": "steady_clock around Render, including image write",
+      "build_type": "Release",
+      "date": "2026-11-18",
+      "finite_pixel_count": 614656,
+      "sha256_ppm": "598a69a7b3ba78d7a45b1fb4271e1a3d3b11117023046d17bc42519a2ab1f495",
+      "rng": "thread_local mt19937, fixed per-row seeds"
     }
-  ]
+  ],
+  "renderer_default_threads": "automatic",
+  "renderer_default_seed": 10107,
+  "thread_benchmark": {
+    "date": "2026-11-18",
+    "width": 256,
+    "height": 256,
+    "spp": 64,
+    "seed": 10107,
+    "single_thread_seconds": 5.889,
+    "twenty_thread_seconds": 0.532,
+    "speedup": 11.069548872180452,
+    "byte_identical": true,
+    "note": "Both measurements use the same new cached thread-local RNG, not the historical RNG."
+  }
 }
