@@ -1,12 +1,26 @@
 {
     "version": "0.2.0",
     "configurations": [
+
         {
             "name": "FinalProject：环境检查",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/FinalProject/finalproject_code/build-ucrt/RayTracing.exe",
             "args": ["--check-environment"],
+            "cwd": "${workspaceFolder}/FinalProject/finalproject_code/build-ucrt",
+            "preLaunchTask": "FinalProject: Build Debug",
+            "environment": [{"name": "PATH", "value": "C:/msys64/ucrt64/bin;${env:PATH}"}],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:/msys64/ucrt64/bin/gdb.exe"
+        },
+        {
+            "name": "FinalProject：光子发射检查 阶段1",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/FinalProject/finalproject_code/build-ucrt/RayTracing.exe",
+            "args": ["--check-photons"],
             "cwd": "${workspaceFolder}/FinalProject/finalproject_code/build-ucrt",
             "preLaunchTask": "FinalProject: Build Debug",
             "environment": [{"name": "PATH", "value": "C:/msys64/ucrt64/bin;${env:PATH}"}],

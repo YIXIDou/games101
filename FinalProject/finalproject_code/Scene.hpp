@@ -5,13 +5,21 @@
 #pragma once
 
 #include <vector>
+#include <optional>
 #include "Vector.hpp"
 #include "Object.hpp"
 #include "Light.hpp"
 #include "AreaLight.hpp"
 #include "BVH.hpp"
 #include "Ray.hpp"
-#include "PPM.hpp"
+
+struct PhotonEmission
+{
+    Ray ray;
+    Vector3f weight; // 已计入选灯概率及位置/方向采样概率的发射权重
+
+    PhotonEmission(const Ray &ray, const Vector3f &weight = Vector3f(0.f)) : ray(ray), weight(weight) {};
+};
 
 class Scene
 {
@@ -38,6 +46,8 @@ public:
     void buildBVH();
     Vector3f castRay(const Ray &ray, int depth) const;
     void sampleLight(Intersection &pos, float &pdf) const;
+    std::optional<PhotonEmission> samplePhoton() const;
+    Vector3f sampleCosineHemisphere(const Vector3f &normal, float &pdfDir) const;
     bool trace(const Ray &ray, const std::vector<Object *> &objects, float &tNear, uint32_t &index, Object **hitObject);
     std::tuple<Vector3f, Vector3f> HandleAreaLight(const AreaLight &light, const Vector3f &hitPoint, const Vector3f &N,
                                                    const Vector3f &shadowPointOrig,

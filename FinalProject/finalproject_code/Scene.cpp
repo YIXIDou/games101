@@ -17,16 +17,17 @@ Intersection Scene::intersect(const Ray &ray) const
 
 void Scene::sampleLight(Intersection &pos, float &pdf) const
 {
-    float emit_area_sum = 0;
+    float totalArea = 0;
+    float illuminant = 0;
     for (uint32_t k = 0; k < objects.size(); ++k)
     {
         if (objects[k]->hasEmit())
         {
-            emit_area_sum += objects[k]->getArea();
+            totalArea += objects[k]->getArea();
         }
     }
-    float p = get_random_float() * emit_area_sum;
-    emit_area_sum = 0;
+    float p = get_random_float() * totalArea;
+    float emit_area_sum = 0;
     for (uint32_t k = 0; k < objects.size(); ++k)
     {
         if (objects[k]->hasEmit())
@@ -35,7 +36,8 @@ void Scene::sampleLight(Intersection &pos, float &pdf) const
             if (p <= emit_area_sum)
             {
                 objects[k]->Sample(pos, pdf);
-                break;
+                pdf *= objects[k]->getArea() / totalArea;
+                return;
             }
         }
     }
@@ -270,3 +272,84 @@ Vector3f Scene::castRay(const Ray &ray, int depth) const
 
 //     return L_dir + L_indir;
 // }
+
+// 光子采样 无可采样光源返回 std::nullopt
+std::optional<PhotonEmission> Scene::samplePhoton() const
+{
+    Intersection pos;
+    float pdf = 0.0f;
+    // 采样获取灯面上点
+    sampleLight(pos, pdf);
+    // 判断是否采样到光源
+    if (!(pdf > 0.0f) || !std::isfinite(pdf))
+    {
+        return std::nullopt;
+    }
+
+    const float normalLength2 = dotProduct(pos.normal, pos.normal);
+
+    if (!(normalLength2 > 0.0f) ||
+        !std::isfinite(normalLength2))
+    {
+        return std::nullopt;
+    }
+
+    const Vector3f n = normalize(pos.normal);
+    // 采样获取光子发射方向/发射权重
+    float pdfDir = 0.0f;
+
+    Vector3f direction = sampleCosineHemisphere(pos.normal, pdfDir);
+    Vector3f weight = pos.emit * (M_PI / pdf);
+
+    if (!finite3(direction) ||
+        !(pdfDir > 0.0f) || !std::isfinite(pdfDir))
+    {
+        return std::nullopt;
+    }
+
+    const float d2 = dotProduct(direction, direction);
+    if (!std::isfinite(d2) ||
+        std::fabs(d2 - 1.0f) > 1e-3f ||
+        !(dotProduct(n, direction) > 0.0f))
+    {
+        return std::nullopt;
+    }
+    Vector3f origin = pos.coords + EPSILON * n;
+
+    if (!finite3(weight) || !finite3(origin))
+    {
+        return std::nullopt;
+    }
+    return PhotonEmission{Ray(origin, direction), weight};
+}
+
+Vector3f Scene::sampleCosineHemisphere(const Vector3f &normal, float &pdfDir) const
+{
+    const Vector3f n = normalize(normal);
+
+    const float u1 = get_random_float();
+    const float u2 = get_random_float();
+
+    const float phi = 2.0f * M_PI * u2;
+    const float r = std::sqrt(u1);
+
+    const Vector3f local(
+        r * std::cos(phi),
+        r * std::sin(phi),
+        std::sqrt(std::max(0.0f, 1.0f - u1)));
+
+    // 构建正交基底
+    const Vector3f helper = std::fabs(n.x) > 0.9f
+                                ? Vector3f(0, 1, 0)
+                                : Vector3f(1, 0, 0);
+
+    const Vector3f t = normalize(crossProduct(helper, n));
+    const Vector3f b = crossProduct(n, t);
+
+    const Vector3f direction = normalize(
+        local.x * t + local.y * b + local.z * n);
+
+    pdfDir = std::max(0.0f, dotProduct(n, direction)) / M_PI;
+
+    return direction;
+}

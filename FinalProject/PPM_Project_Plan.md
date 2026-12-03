@@ -74,7 +74,7 @@ ctest --preset ucrt-debug
 
 **读论文 §3.1 的 Photon Tracing Passes。** 本阶段对应光子遍历入口。初始通量的权重来自面积光源的发射积分。
 
-1. 选择单面矩形灯，按面积选灯面三角形，在选中的三角形内部均匀选点。BVH.cpp 目前在累计面积上使用 sqrt(u) × totalArea，会使选面概率偏离面积比。这里应改为 u × totalArea。Triangle.hpp 内部的平方根是均匀三角形取点所需的变换。
+1. 选择单面矩形灯，按面积选灯面三角形，在选中的三角形内部均匀选点。BVH.cpp 已经使用 u × totalArea 选累计面积区间。保留 Triangle.hpp 内部取点的平方根，它是把均匀随机数映射到均匀三角形面积所需的变换。
 2. 多灯时联合面积密度等于选灯概率乘该灯的条件面积密度。无灯时显式报告采样失败。首版使用单灯，测试能量后再增加多灯。
 3. 朝灯的正面半球做余弦加权采样。设选灯概率为 $p_L$，灯面条件面积 PDF 为 $p_A$，方向 PDF 为 $p_\Omega$。用以下公式得到每次发射的 RGB 通量权重。
 
@@ -85,6 +85,64 @@ ctest --preset ucrt-debug
    因为 $p_\Omega=\cos\theta/\pi$，单个均匀面积灯的初始权重是 $\pi A L_e$。累计发射数统一留到出图时再除。发射射线从灯面向外偏移少许，先追踪到第一处命中并画落点图。
 
 - [ ] 两个面积比为 1:3 的三角形在大量采样下频率接近 1:3。所有光子朝灯的正面发射，矩形灯的初始通量符合手算。
+
+#### 阶段 1 验收操作清单
+
+**当前基线（11 月 30 日）。** UCRT64 Debug 构建完成，现有环境检查通过。单灯探测发现 `sampleLight()` 返回的 PDF 随样本变化。现有 `--check-photons` 分支运行的是带两盏重叠灯的路径追踪。它需要改成独立的发射诊断入口。
+
+**1. 修正输入，确保验收测到的是正确的分布。**
+
+- [ ] 在 `Scene.cpp` 中将 `pdf *= p / totalArea` 改为 `pdf *= selectedArea / totalArea`。其中 `p` 是抽到的面积坐标，`selectedArea` 是当前选中物体的 `getArea()`。入口设 `pdf = 0`，总面积无效时直接返回。用独立变量记录遍历累计面积，按 `p < cumulativeArea` 判断命中半开区间。
+- [ ] 在 `samplePhoton()` 将发射起点偏移单独设为适合 Cornell Box 的值，例如 `1e-4f`。现有 `EPSILON` 在灯面高度约 548.7 的 float 坐标上可能被吞掉。将起点与灯平面作点积比较，确认偏移在发射面外侧。
+- [ ] 在 `global.hpp` 复用同一个可播种的随机引擎。验收开始时播种一次，例如 42。同一构建及输入重复运行两次，计数与 CSV 应一致。
+
+**2. 先单测面积 PDF，测试时无需构建场景 BVH。**
+
+在验收分支建立测试用 `Scene`，材料和几何对象的生命周期覆盖整个采样循环。测试两个不相交的发光三角形就够了，顶点可取 `(0,0,0),(2,0,0),(0,1,0)` 和 `(10,0,0),(16,0,0),(10,1,0)`。面积是 1 和 3，可用采样点的 `x < 10` 区分两盏灯。直接调用 `sampleLight()`，因为这里要验证的是灯面位置和 PDF。现有 `light_2.obj` 和原灯完全重叠且等面积，无法区分选灯，也无法检出漏乘面积比例的错误。
+
+| 用例 | 次数 | 通过条件 |
+| --- | ---: | --- |
+| 无灯 | 1 | 调用前将 PDF 设为任意非零值，调用后 PDF 为 0。再单独检查 `samplePhoton()` 返回 `nullopt`。 |
+| 面积为 1 的单灯 | 100 | 每次返回 PDF 约为 1。固定 PDF 的检查使用相对误差，例如不超过 `1e-5`。 |
+| 面积为 1 和 3 的两灯 | 10,000 | 小灯选中比例在 23%–27% 内，且**每一个样本**的 PDF 均约为 0.25。 |
+
+**3. 用原单灯 Cornell Box 跑发射和首次求交。**
+
+在 `PPM.hpp/.cpp` 增加诊断入口，例如 `PPM::CheckPhotons(const Scene& scene, ...)`。在 `main.cpp` 共用单灯场景初始化和 `buildBVH()`。识别到 `--check-photons` 时，在普通渲染之前运行诊断并返回。把两个检查参数都写进 usage。诊断函数可接收发射次数、灯面参考位置与法线、预期通量和 CSV 输出路径。两盏测试灯只用于上面的 PDF 回归。
+
+每次尝试发射，先调 `scene.samplePhoton()`。返回空值则计入拒绝，成功则计入发射，并统计方向和权重。接着调用 `scene.intersect(emission->ray)`，按结果计入命中或飞出。对命中样本写 CSV。循环 10,000 次后打印下面的摘要。
+
+| 检查项 | 建议通过条件 |
+| --- | --- |
+| 计数 | `attempts = rejected + emitted`，`emitted = hits + misses`。有效单灯测试中拒绝数为 0，命中数大于 0。 |
+| 网格选面 | 原灯由两个等面积三角形组成。根据发射起点投影到 XZ 平面后位于灯面对角线的哪一侧，统计选面比例。各约一半，可用 48%–52% 验收。 |
+| 方向 | 全部有限、长度误差小于 `1e-5`，且灯面法线与射线方向点积大于 0。10,000 条的平均点积可用 `[0.65, 0.68]` 作为实用判据。 |
+| 通量 | 逐条检查 RGB 权重接近 $\pi A L_e$。原灯面积为 13650。当前各通道非零，可用最大相对误差 `1e-5`。 |
+| 起点与求交 | 检查 $n_L\cdot(o-x_L)>0$，其中 $x_L$ 是任一灯平面上的点。返回的首个交点不得是发射灯。飞出开放场景的光子仍属于成功发射。 |
+
+CSV 建议表头为 `id,x,y,z,flux_r,flux_g,flux_b,t`，仅保存命中行，行数应等于 `hits`。按 `abs(y) < 1e-3` 筛出地面样本，画等比例 XZ 散点图。报告里写下分布是否在地面范围内、是否观察到箱体遮挡。图用于排查，数值判据用于通过和失败判定。
+
+**4. 运行并保留证据。**
+
+从 `finalproject_code/` 在 PowerShell 执行。下列命令以验收入口完成为前提。
+
+```powershell
+$env:PATH = 'C:/msys64/ucrt64/bin;' + $env:PATH
+cmake --preset ucrt-debug
+cmake --build --preset ucrt-debug
+ctest --preset ucrt-debug
+Push-Location build-ucrt
+try {
+    .\RayTracing.exe --check-photons | Tee-Object -FilePath photon_check.txt
+    if ($LASTEXITCODE -ne 0) { throw "Photon check failed with exit code $LASTEXITCODE" }
+} finally {
+    Pop-Location
+}
+```
+
+- [ ] 有 `photon_check.txt`，包括种子、采样数、选灯频率、PDF、通量、首次求交计数和通过或失败结果。
+- [ ] 有 `photon_hits.csv` 和一张地面 XZ 散点图，CSV 行数可由日志复核。
+- [ ] CTest 环境检查通过。诊断失败时返回非零退出码，两次固定种子运行的统计与 CSV 一致。
 
 ### 阶段 2 · 做出单轮固定半径的图
 

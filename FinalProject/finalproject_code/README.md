@@ -6,6 +6,23 @@
 
 FinalProject 已使用 UCRT64 在 `build-ucrt/` 和 `build-ucrt-release/` 做过干净配置、构建和 CTest 验证，两种配置各通过 1 项环境检查。如果重新复制工程后遇到缓存指向旧路径，CMake 3.24 及更新版本可用 `cmake --preset ucrt-debug --fresh` 重新配置，Release 对应 `ucrt-release`。
 
+## 阶段一光子诊断
+
+按 Windows 小节构建 Debug 后，从此目录运行以下命令。光子检查在原版单灯 Cornell Box 中发射 10,000 条光子，打印计数并将首个落点写入 CSV。CSV 写入失败时返回非零退出码。
+
+```powershell
+Push-Location build-ucrt
+try {
+    .\RayTracing.exe --check-photons | Tee-Object -FilePath photon_check.txt
+    if ($LASTEXITCODE -ne 0) { throw "Photon check failed with exit code $LASTEXITCODE" }
+    python ..\plot_photon_hits.py photon_hits.csv
+} finally {
+    Pop-Location
+}
+```
+
+绘图脚本只用 Python 3 标准库，从命中 CSV 筛出地面上的首个落点，生成等比例 XZ 散点图 `photon_floor_xz.svg`。直接用浏览器打开即可。重复运行时，随机采样会让命中数和落点有所变化。
+
 ## Assignment7 路径追踪基线
 
 基于课程提供的框架，实现 Cornell Box 场景的 CPU 漫反射路径追踪。

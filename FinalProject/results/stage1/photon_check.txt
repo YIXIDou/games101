@@ -1,0 +1,36 @@
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+ - Generating BVH...
+
+
+BVH Generation complete: 
+Time Taken: 0 hrs, 0 mins, 0 secs
+
+seed=42 attempts=10000
+rejected=0 emitted=10000 hits=8196 misses=1804
+mean_cosine=0.668781 max_direction_error=1.19209e-07 wrong_hemisphere=0
+expected_flux=2.05129e+06, 1.65383e+06, 1.33283e+06 max_scaled_flux_error=9.37854e-08
+origins_on_or_behind_light=0 light_hits=0
+photon_check=PASS

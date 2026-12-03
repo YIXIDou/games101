@@ -47,6 +47,13 @@ public:
                        std::max(p1.z, p2.z));
     }
 };
+
+// 所有分量均为有限数时返回 true；零和负数也是有限数。
+inline bool finite3(const Vector3f &v) noexcept
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
 inline double Vector3f::operator[](int index) const {
     return (&x)[index];
 }

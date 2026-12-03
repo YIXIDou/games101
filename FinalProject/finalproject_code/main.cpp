@@ -12,26 +12,30 @@
 // lights) as well as set the options for the render (image width and height,
 // maximum recursion depth, field-of-view, etc.). We then call the render
 // function().
-int main(int argc, char** argv)
+int main(int argc, char **argv)
 {
     const bool checkEnvironment = argc == 2 &&
                                   std::string(argv[1]) == "--check-environment";
-    if (argc > 1 && !checkEnvironment)
+    const bool checkPhotons = argc == 2 &&
+                              std::string(argv[1]) == "--check-photons";
+    const bool renderPhotons = argc == 2 &&
+                               std::string(argv[1]) == "--render-photons";
+    if (argc > 1 && (!checkEnvironment && !checkPhotons && !renderPhotons))
     {
-        std::cerr << "Usage: RayTracing [--check-environment]\n";
+        std::cerr << "Usage: RayTracing [--check-environment] / [--check-photons] / [--render-photons] \n";
         return 2;
     }
 
     // Change the definition here to change resolution
     Scene scene(784, 784);
 
-    Material* red = new Material(DIFFUSE, Vector3f(0.0f));
+    Material *red = new Material(DIFFUSE, Vector3f(0.0f));
     red->Kd = Vector3f(0.63f, 0.065f, 0.05f);
-    Material* green = new Material(DIFFUSE, Vector3f(0.0f));
+    Material *green = new Material(DIFFUSE, Vector3f(0.0f));
     green->Kd = Vector3f(0.14f, 0.45f, 0.091f);
-    Material* white = new Material(DIFFUSE, Vector3f(0.0f));
+    Material *white = new Material(DIFFUSE, Vector3f(0.0f));
     white->Kd = Vector3f(0.725f, 0.71f, 0.68f);
-    Material* light = new Material(DIFFUSE, (8.0f * Vector3f(0.747f+0.058f, 0.747f+0.258f, 0.747f) + 15.6f * Vector3f(0.740f+0.287f,0.740f+0.160f,0.740f) + 18.4f *Vector3f(0.737f+0.642f,0.737f+0.159f,0.737f)));
+    Material *light = new Material(DIFFUSE, (8.0f * Vector3f(0.747f + 0.058f, 0.747f + 0.258f, 0.747f) + 15.6f * Vector3f(0.740f + 0.287f, 0.740f + 0.160f, 0.740f) + 18.4f * Vector3f(0.737f + 0.642f, 0.737f + 0.159f, 0.737f)));
     light->Kd = Vector3f(0.65f);
 
     MeshTriangle floor("../models/cornellbox/floor.obj", white);
@@ -40,7 +44,6 @@ int main(int argc, char** argv)
     MeshTriangle left("../models/cornellbox/left.obj", red);
     MeshTriangle right("../models/cornellbox/right.obj", green);
     MeshTriangle light_("../models/cornellbox/light.obj", light);
-
     scene.Add(&floor);
     scene.Add(&shortbox);
     scene.Add(&tallbox);
@@ -52,10 +55,10 @@ int main(int argc, char** argv)
 
     if (checkEnvironment)
     {
-        const MeshTriangle* meshes[] = {
+        const MeshTriangle *meshes[] = {
             &floor, &shortbox, &tallbox, &left, &right, &light_};
         size_t triangleCount = 0;
-        for (const auto* mesh : meshes)
+        for (const auto *mesh : meshes)
         {
             if (mesh->triangles.empty() || mesh->bvh == nullptr ||
                 mesh->bvh->root == nullptr)
@@ -76,10 +79,21 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (checkPhotons)
+    {
+        PPM ppm;
+        return ppm.stage_1_test_(scene) ? 0 : 3;
+    }
+
+    
+    std::vector<Vector3f> framebuffer(scene.width * scene.height);
     Renderer r;
 
+    // 构造PPM
+    PPM ppm;
     auto start = std::chrono::system_clock::now();
-    r.Render(scene);
+    r.Render(scene, framebuffer);
+    ppm.PPMRander(scene, framebuffer);
     auto stop = std::chrono::system_clock::now();
 
     std::cout << "Render complete: \n";
