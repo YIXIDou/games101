@@ -14,6 +14,11 @@ target_sources(RayTracing PRIVATE
     PPM.cpp
 )
 
+find_package(OpenMP)
+if(OpenMP_CXX_FOUND)
+    target_link_libraries(RayTracing PRIVATE OpenMP::OpenMP_CXX)
+endif()
+
 # Smoke test for startup, model loading and BVH construction.
 include(CTest)
 if(BUILD_TESTING)

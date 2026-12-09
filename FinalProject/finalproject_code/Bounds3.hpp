@@ -2,12 +2,13 @@
 // Created by LEI XU on 5/16/19.
 //
 
-#ifndef RAYTRACING_BOUNDS3_H
-#define RAYTRACING_BOUNDS3_H
+#pragma once
+
 #include "Ray.hpp"
 #include "Vector.hpp"
 #include <limits>
 #include <array>
+#include <cmath>
 
 class Bounds3
 {
@@ -79,6 +80,17 @@ public:
         return (p.x >= b.pMin.x && p.x <= b.pMax.x && p.y >= b.pMin.y &&
                 p.y <= b.pMax.y && p.z >= b.pMin.z && p.z <= b.pMax.z);
     }
+
+    // 计算对角线长度
+    double DiagonalLength() const
+    {
+        const double dx = static_cast<double>(pMax.x) - pMin.x;
+        const double dy = static_cast<double>(pMax.y) - pMin.y;
+        const double dz = static_cast<double>(pMax.z) - pMin.z;
+
+        return std::hypot(dx, dy, dz);
+    }
+
     inline const Vector3f &operator[](int i) const
     {
         return (i == 0) ? pMin : pMax;
@@ -149,5 +161,3 @@ inline Bounds3 Union(const Bounds3 &b, const Vector3f &p)
     ret.pMax = Vector3f::Max(b.pMax, p);
     return ret;
 }
-
-#endif // RAYTRACING_BOUNDS3_H

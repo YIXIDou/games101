@@ -46,6 +46,10 @@
 - [Q010 · OBJ 模型的导入与手写方法](#q010--obj-模型的导入与手写方法)
 - [Q011 · OBJ 能否只有一个三角面](#q011--obj-能否只有一个三角面)
 
+- [Q012 · AABB 对角线长度与 PPM 初始半径](#q012--aabb-对角线长度与-ppm-初始半径)
+- [Q013 · 当前代码中光子通量与采样权重的关系](#q013--当前代码中光子通量与采样权重的关系)
+- [Q014 · 光子路径使用递归还是循环及函数拆分](#q014--光子路径使用递归还是循环及函数拆分)
+
 ## 问答正文
 
 ### Q001 · 代码中的光源类型：点光源与面光源
@@ -925,6 +929,304 @@ f 1 2 3
 需要区分：可以只有一个 f，但独立文件不能只有 `f 1 2 3` 这一行而没有对应的顶点定义；f 中的数字是索引，不是坐标。可以定义更多顶点而只写一个 f，未被该面引用的顶点不会因此自动形成其他面。
 
 **静态依据：** 当前 OBJ_Loader.hpp 的 VertexTriangluation 对恰好三个面顶点直接生成索引 0、1、2；结束读取时会把该顶点/索引集合保存为一个 Mesh。再由 MeshTriangle 创建一个 Triangle。此处为源码核对，未创建模型或运行加载测试。
+
+### Q012 · AABB 对角线长度与 PPM 初始半径
+
+日期：2026-12-07。
+
+**问题：** 希望设计计算 AABB 最大对角线长度的函数，用于设置 PPM 搜索半径 R 的初始值，应该怎样实现？
+
+**核心结论：** 当前 Bounds3 已有 Diagonal()，返回 pMax-pMin，也就是三轴尺寸向量。AABB 的四条空间对角线等长，其长度就是盒内最远两点的距离，无需枚举角点。将通用长度计算放入 Bounds3；将由场景长度选择半径的策略放在 PPM 初始化。下面仅提供设计与代码示例，不修改工程源码。
+
+#### 公式与现有接口
+
+设 dx=xmax-xmin、dy=ymax-ymin、dz=zmax-zmin，则：
+
+$$
+D=\sqrt{dx^2+dy^2+dz^2}=\|p_{\max}-p_{\min}\|.
+$$
+
+D 是包围盒的空间对角线长度。maxExtent() 返回最长轴的编号，不是对角线长度。整个场景的 AABB 应由所有物体包围盒取并集得到，而不是挑一个物体的最长对角线。
+
+最短写法是先取 Diagonal()，再用 sqrt(dotProduct(d,d)) 求长度。更稳健的函数可用 double 计算差值和 hypot，避免先在 float 中相减、平方时发生不必要的溢出。项目使用 C++17，可用三参数 std::hypot。
+
+建议在 Bounds3 类内增加以下成员示意，并显式包含 cmath：
+
+~~~cpp
+// 有限且逐轴有序即可；平面或线段包围盒也可以合法。
+bool IsValid() const
+{
+    return finite3(pMin) && finite3(pMax) &&
+           pMin.x <= pMax.x &&
+           pMin.y <= pMax.y &&
+           pMin.z <= pMax.z;
+}
+
+// 前置条件：IsValid() 为 true。
+double DiagonalLength() const
+{
+    const double dx = static_cast<double>(pMax.x) - pMin.x;
+    const double dy = static_cast<double>(pMax.y) - pMin.y;
+    const double dz = static_cast<double>(pMax.z) - pMin.z;
+    return std::hypot(dx, dy, dz);
+}
+~~~
+
+IsValid 与 DiagonalLength 分开，使通用几何计算不依赖 PPM，也不把非法输入默默当成零尺寸。默认 Bounds3 是用于合并的空边界哨兵，不能直接拿它设置搜索半径；先检查有限性和端点次序。
+
+#### 从场景获取 AABB
+
+当前 BVH.cpp 构建节点时会合并子节点/物体包围盒，因此在 scene.buildBVH() 成功且根节点存在之后：
+
+~~~cpp
+const Bounds3& sceneBounds = scene.bvh->root->bounds;
+~~~
+
+可以取得整个场景的 AABB，无需重复扫描模型顶点。BVH.hpp 中虽声明 WorldBound()，本次没有在 BVH.cpp 中找到它的定义，因此不建议直接调用该未实现接口。
+
+当前 Scene::bvh 未在成员声明处初始化。若希望在构建前也能安全地判断 scene.bvh == nullptr，需先将声明改为 BVHAccel* bvh = nullptr；读取未初始化指针并不构成安全检查。现有 main.cpp 先调用 buildBVH，本示例使用根节点的前置条件仍然是 BVH 已成功构建。也可在 Scene 层封装场景包围盒访问接口，避免 PPM 长期直接访问 BVH 节点。
+
+#### PPM 选择初始半径
+
+一种简单的、随场景缩放变化的经验策略是：
+
+$$
+R_0=kD.
+$$
+
+k 是可配置的初始半径比例，不是渐进更新公式中的 alpha。例如可先将 0.03 当作调试起点，再比较较小/较大的半径。它不是论文保证的最优比例，也不根据 D 单独确定足够的光子统计。
+
+可在当前返回 bool 的阶段函数中使用以下初始化片段。前置条件为 BVH 已成功构建；包含 cmath 和 limits，并已经添加上面的 Bounds3 成员：
+
+~~~cpp
+if (scene.bvh == nullptr || scene.bvh->root == nullptr) {
+    return false;
+}
+
+const Bounds3& bounds = scene.bvh->root->bounds;
+if (!bounds.IsValid()) {
+    return false;
+}
+
+constexpr double initialRadiusScale = 0.03; // 可调的经验起点
+const double diagonal = bounds.DiagonalLength();
+const double radius0 = initialRadiusScale * diagonal;
+
+if (!(diagonal > 0.0) || !std::isfinite(diagonal) ||
+    !(radius0 > 0.0) || !std::isfinite(radius0) ||
+    radius0 > std::numeric_limits<float>::max()) {
+    return false;
+}
+
+float radius = static_cast<float>(radius0);
+if (!(radius > 0.0f)) { // 也避免转为 float 后下溢成零
+    return false;
+}
+~~~
+
+若比例来自配置而非上述固定正常值，应先检查它有限且大于零。若随后在 float 中平方半径，还要保证该场景的半径平方可表示，或在距离/面积运算中使用合适精度。本示例未接入工程。
+
+当前 PPM.cpp 的 stage_2_test_ 和 stage_3_test_ 将 radius 写为 35。可在阶段初始化处用上述尺度策略替代；在 PPM 中每个命中点仅初始化一次 R0，后续按累计统计递推缩小，不应每轮重置为 kD。估计器的查询阈值与归一化面积应使用同一个半径。
+
+#### 如何理解边界与适用范围
+
+- 平面包围盒有一个尺寸为零，只要其他尺寸非零，对角线仍大于零，可以用于尺度估计。
+- 三轴都为零时 D=0，这种盒子不能给出正搜索半径；应报告或由调用者显式指定备用值。
+- 非有限端点、pMin 大于 pMax 的空/非法盒不能接受；先平方尺寸会丢掉符号，掩盖端点颠倒的问题。
+- 所有坐标、光子位置、查询半径必须使用同一世界坐标尺度。
+- 场景整体放大 s 倍时，D 和 R0 也放大 s 倍，但光子数、视角、图像分辨率和细节尺度仍影响合理半径。
+- 很远的无关物体或巨大地面会把整个场景 AABB 撑大；遇到这种情况可改用有效接收区域/相机命中点的包围盒，或保留手动半径覆盖值。
+- 半径过大易平滑掉局部细节且查询开销增加；过小则附近光子少、估计噪声大。应同时观察光子数、邻域命中统计和图像。
+
+参考：[PBRT 第三版 §16.2 的 initialSearchRadius 说明](https://www.pbr-book.org/3ed-2018/Light_Transport_III_Bidirectional_Methods/Stochastic_Progressive_Photon_Mapping)。其半径由用户提供，并讨论过大/过小的影响及以若干像素尺度为起点；本条 kD 是针对当前工程提出的尺度启发式，不冒充该书或 PPM 论文的指定公式。
+
+**验证范围：** 已静态读取当前 Bounds3、BVH、Scene、PPM 和 main 接口，核对实际已有的 Diagonal 与根节点边界。示例未写入源码、未编译，也未测试最优初始半径；本次只更新学习记录。
+
+### Q013 · 当前代码中光子通量与采样权重的关系
+
+日期：2026-12-09。
+
+**问题：** 当前阶段发射光子的通量与权重是一回事吗？如果不是，应如何确定两者？
+
+**结论：** 在当前实现中，PhotonEmission::weight 是初始发射的、尚未除以发射数的 RGB 通量估计权重；Photon::flux 是保存到表面落点的同类权重。tracePhotonBatch 只追踪到第一处命中，没有表面反弹或介质吸收，因此会直接将 emission->weight 复制进 Photon::flux，二者数值相同。无需再独立计算一份通量，也不应将两者相乘。物理意义上的总光通量、每条路径样本权重和后续传播的当前权重仍应在概念上区分。
+
+#### 术语与物理量
+
+| 名称 | 此处含义 |
+| --- | --- |
+| Le / pos.emit | 光源表面发出的辐亮度；当前以线性 RGB 表示，不是通量本身 |
+| 光源总通量 Phi_light | 对发光面积和发射方向积分后得到的功率；单面均匀漫发射灯为 pi*A*Le |
+| PhotonEmission::weight | 一次发射的蒙特卡洛通量权重，已包含光源强度和采样概率补偿，未除以样本数 |
+| Photon::flux | 光子到达该落点时的当前通量权重；当前尚无反弹，故等于初始 weight |
+| deltaTau / tau | 接收点已经乘 BRDF 的累积量及经过半径面积校正的累计量，不能简单等同于原始入射通量之和 |
+
+物理辐射通量是单位时间通过的能量（功率，使用物理单位时为 W），不是单个真实光子的能量。这里的“光子”是数值采样路径。权重也并不天然表示一个额外的无量纲系数：当前 weight 已包含 Le 和发射采样补偿，具有通量权重的角色。
+
+#### 当前发射权重的确定
+
+面积灯的一般公式为：
+
+$$
+w_0=\frac{L_e(x,\omega)\max(0,n_L\cdot\omega)}{p_Lp_Ap_\Omega}.
+$$
+
+本次重新读取 Scene.cpp，当前 sampleLight 在 objects[k]->Sample(pos,pdf) 后增加了：
+
+```cpp
+pdf *= objects[k]->getArea() / totalArea;
+```
+
+因此现在返回的 pdf 已经是 `pLight * pArea` 的联合面积密度，区别于前面若干条目所依据的旧版本条件面积 PDF。方向按余弦半球采样时，当前代码的：
+
+```cpp
+Vector3f weight = pos.emit * (M_PI / pdf);
+```
+
+对应：
+
+$$
+w_0=\frac{\pi L_e}{p_Lp_A}.
+$$
+
+当前已包含选灯补偿，不应再除以一次 pLight。单灯且均匀面积采样时化简为 pi*A*Le；多盏均匀面积灯按面积选择时，联合密度为 1/totalArea，对应 pi*totalArea*该次选中灯的 Le。这里只核对权重与实际 PDF 的约定，不宣称任意其他几何采样实现均正确。
+
+**对旧条目的版本说明：** Q002、Q003、Q006、Q007 中关于 sampleLight 返回条件面积密度的描述对应当时源码；截至本条日期，该接口已纳入选灯概率。通用权重公式不变，应以当前实际 PDF 约定为准。
+
+#### 当前存储与归一化的实际调用链
+
+PPM.cpp 的 tracePhotonBatch 中，第 333–336 行将当前样本存为：
+
+```cpp
+photons.push_back({hit.coords,
+                   normalize(hit.normal),
+                   -emission->ray.direction,
+                   emission->weight});
+```
+
+最后一个初始化项赋给 Photon::flux。由初始灯面到第一次命中仅是无吸收的自由传播，所以不额外乘反射率或距离衰减，也无需重新确定 flux。
+
+gatherPhotons 第 358 行使用：
+
+```cpp
+deltaTau += photons[i].flux * (hitPoint.Kd / M_PI);
+```
+
+这里乘的是接收表面的 Lambertian BRDF。随后 updateHitPoint 对累积量进行渐进面积校正，writeSnapshot 第 380 行才用 `totalEmitted*pi*R*R` 归一化。因此当前应保留：
+
+```text
+发射：weight = 概率补偿后的初始通量权重
+落点：flux = 当前路径通量权重（此阶段直接等于 weight）
+聚集：deltaTau += 接收点 BRDF * flux
+出图：tau / (累计发射路径数 * pi * R^2)
+```
+
+不能写 flux *= emission->weight，也不能在初始化 flux 时先除一次 totalEmitted，否则分别造成重复乘权重或重复归一化。
+
+#### 如何理解未归一化的通量权重
+
+单个均匀灯在余弦发射下，每个 w0 都可以等于该灯的总通量 Phi_light。这不表示真的发射 N 倍能量，因为估计器最终对 N 个路径样本除以 N：单灯情况下 `(sum w0)/N=Phi_light`。不是所有光子会进入同一个接收点的邻域，实际表面分布由路径落点统计体现。
+
+例如以一个颜色分量说明：面积 A=2、Le=10，则单灯通量和每条初始权重都为 20*pi。若固定发射 1000 条路径，将归一化提前到每个样本时可以等效理解为每条携带 20*pi/1000 的估计份额；但当前工程采用最终统一除以累计路径数的约定，所以字段仍保存 20*pi，不先除以 1000。此数值例子不是当前场景实测结果。
+
+#### 加入多次反弹之后
+
+届时建议在追踪循环中维护一份局部状态，如 `Vector3f flux=emission->weight`。每到可聚集表面，先存储到达时的 flux；然后再为继续传播更新：
+
+$$
+F_{k+1}=F_k\,\frac{f_r(x_k,\omega_i,\omega_{\mathrm{next}})|n\cdot\omega_{\mathrm{next}}|}{p_{\mathrm{BSDF}}(\omega_{\mathrm{next}})}.
+$$
+
+若使用俄罗斯轮盘赌，存活后再除以存活概率。初始 emission->weight 可保持不变，之后各个 Photon::flux 会反映路径上的采样和反射。单条权重可能因概率补偿变大，不能要求每次反弹后数值必定递减。
+
+Lambertian 加余弦反弹采样时，反弹因子可化简为 Kd；但当前 Material::sample/pdf 仍采用均匀半球与 1/(2*pi)，若直接复用，则因子为 `2*Kd*cosTheta`，不能误用仅乘 Kd 的简式。这一部分是后续实现建议，当前 tracePhotonBatch 尚无反弹循环。
+
+参考：[PBRT 第三版 §16.2 SPPM](https://www.pbr-book.org/3ed-2018/Light_Transport_III_Bidirectional_Methods/Stochastic_Progressive_Photon_Mapping)。其粒子 beta 由发射项及 PDF 初始化，经过路径传播后与接收点 BSDF 相乘并参与估计；本条只借用通量权重的解释，不替换本项目原版 PPM 的相机/渐进流程。
+
+**验证范围：** 重新静态核对 Scene.cpp、Scene.hpp、PPM.cpp、PPM.hpp、Material.hpp 和 PBRT 说明。本次仅更新学习文档；未修改源码、编译或验证多次反弹。当前已确认的数值相等关系只对应现有第一次命中追踪路径。
+
+### Q014 · 光子路径使用递归还是循环及函数拆分
+
+日期：2026-12-09。
+
+**问题：** 光子的后续传播是否需要写成递归？是否应该提取发射单个光子的函数？
+
+**建议：** 不要求递归。当前每次反弹只采样一个后继方向，整条路径可以用循环维护当前 ray 和 flux，组织上更直接。推荐在 PPM 中提取“追踪一条光子路径”的辅助函数，但不重复实现已有的 Scene::samplePhoton 发射采样。拆函数与是否递归是两个独立决定。
+
+#### 三层职责
+
+| 函数 | 职责 |
+| --- | --- |
+| Scene::samplePhoton | 从光源生成一条初始射线及初始发射权重，只在路径开始时调用 |
+| PPM::tracePhotonPath（建议新增） | 沿一条已发射路径多次求交，保存符合条件的落点，采样反弹并更新 ray/flux |
+| PPM::tracePhotonBatch | 控制每轮路径预算，清空本轮光子落点集合，调用前两者并统计发射路径数 |
+
+单条路径函数签名可以是：
+
+```cpp
+// 声明在 PPM 的 private 区域；这是接口示意，尚未实现。
+void tracePhotonPath(
+    const Scene& scene,
+    Ray ray,
+    Vector3f flux,
+    int maxSurfaceHits,
+    std::vector<Photon>& photons);
+```
+
+ray 和 flux 按值传入，作为当前路径可变状态；photons 按引用传入，收集本轮所有路径的落点。参数 maxSurfaceHits 明确表示最多处理的表面命中数；若改名为最大反弹次数，应说明是否包含初次命中，避免深度相差一次。
+
+批量函数中的调用片段示意为：
+
+```cpp
+const auto emission = scene.samplePhoton();
+if (!emission) {
+    // 保留当前的失败统计/诊断约定。
+    continue;
+}
+++emitted;
+tracePhotonPath(scene, emission->ray, emission->weight,
+                maxSurfaceHits, photons);
+```
+
+这里仍需沿用 Q007 中合法零贡献抽样与配置错误的区别；片段不重新定义失败预算的归一化策略。成功发射后即使未命中也已计数，不能把追踪函数“保存了多少落点”作为发射数。
+
+#### 单条路径的循环伪代码
+
+```text
+用发射样本初始化当前 ray、flux
+重复处理，直到达到 maxSurfaceHits：
+    用当前 ray 求新的 hit
+    若未命中，则结束路径
+    若命中灯面，按当前材质处理策略结束路径
+    若命中可聚集表面，保存：hit 位置/法线、-ray.direction、当前 flux
+    按当前表面材质采样下一方向
+    若采样无效或当前通量为零，则结束路径
+    更新继续传播的 flux
+    若使用俄罗斯轮盘赌，执行终止或存活补偿
+    将 ray 改为从当前 hit 出发的新射线
+```
+
+每次循环必须对新射线重新求交。保存的是本次命中之前路径已经携带的 flux；接收点 BRDF 在聚集时另乘，不能先把该表面的反射率乘进保存的入射 flux，再在聚集时重复乘。用于下一段传播的更新在存储之后进行。
+
+对当前漫反射场景，可以继续用余弦半球采样反弹方向，配套的 Lambertian 传播因子为 Kd。未来镜面、玻璃或混合 BSDF 需要按材质选择采样，不能对所有材质都调用同一个余弦半球函数。
+
+#### 本次最新源码中的未完成位置
+
+当前 tracePhotonBatch 已加入局部 flux 和一个内层循环，但还不是多次反弹：
+
+- maxSurfaceHits 当前为 1，内层 `for (i=1; i<maxSurfaceHits; ...)` 不会执行。
+- 外层 hit 只求交了一次，内层仍使用第一次命中的法线。
+- 内层调用 sampleCosineHemisphere 却没有接收返回的方向，没有更新 ray、flux，也没有再次求交。
+- 当前保存的 wi 仍使用初始 emission->ray.direction；改成多次传播后应使用保存该落点时的当前 ray.direction。
+
+所以不只是提高循环次数：需要把“求交—存储—反弹—状态更新”放进同一个路径循环，再让外层控制路径条数。photons.clear() 仍应留在每批开始时，不能放在每条路径的辅助函数里。
+
+#### 如果采用递归
+
+也可以用 tracePhotonPath(scene,ray,flux,depth,photons) 递归。每次处理一个命中，更新后传递下一射线、下一通量与 depth+1；未命中、深度限制、零贡献或轮盘赌终止时直接 return。不得在递归中再次调用 samplePhoton，从光源重新开始。递归会额外使用调用栈，而这里的单分支路径无需依赖栈保存父节点状态，因此目前优先推荐循环。
+
+一条路径可以产生多个落点，但全局发射计数仍只加一次。增加反弹后，photons.size() 可能大于发射路径数，这是正常的。
+
+**验证范围：** 本条依据最新 PPM.hpp、PPM.cpp、Scene.hpp 的静态检查提出组织建议；本次仅更新文档，未提取函数、实现反弹或执行编译/渲染测试。
 
 ## 过程记录
 

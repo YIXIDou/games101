@@ -323,6 +323,7 @@ std::optional<PhotonEmission> Scene::samplePhoton() const
     return PhotonEmission{Ray(origin, direction), weight};
 }
 
+// 返回发射光子的方向与PDF
 Vector3f Scene::sampleCosineHemisphere(const Vector3f &normal, float &pdfDir) const
 {
     const Vector3f n = normalize(normal);
