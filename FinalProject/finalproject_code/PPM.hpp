@@ -1,16 +1,8 @@
 #pragma once
 
-#include "Scene.hpp"
 #include <vector>
-
-// 临时 之后换PhotonMap
-struct Photon
-{
-    Vector3f position; // 首次命中的表面位置
-    Vector3f normal;   // 该表面的单位法线
-    Vector3f wi;       // 从落点指向光子来处，即 -ray.direction
-    Vector3f flux;     // 光子到达这里时携带的 RGB 通量
-};
+#include "Scene.hpp"
+#include "PhotonMap.hpp"
 
 struct HitPoint
 {
@@ -42,8 +34,8 @@ private:
     int gatherPhotons(
         const std::vector<Photon> &photons,
         const HitPoint &hitPoint,
-        Vector3f &deltaTau // 返回的总通量
-    );
+        Vector3f &deltaTau, // 返回的总通量
+        PhotonMap &photonMap);
 
     // 维护目标 hitPoint 的 tau, radius 和 N
     void updateHitPoint(

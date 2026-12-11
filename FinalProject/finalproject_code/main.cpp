@@ -27,7 +27,7 @@ int main(int argc, char **argv)
     }
 
     // Change the definition here to change resolution
-    Scene scene(256, 256);
+    Scene scene(784, 784);
 
     Material *red = new Material(DIFFUSE, Vector3f(0.0f));
     red->Kd = Vector3f(0.63f, 0.065f, 0.05f);
@@ -89,7 +89,17 @@ int main(int argc, char **argv)
     if (renderPhotons)
     {
         PPM ppm;
-        return ppm.PPMRander(scene, framebuffer) ? 0 : 3;
+        auto start = std::chrono::system_clock::now();
+
+        int num = ppm.PPMRander(scene, framebuffer) ? 0 : 3;
+        auto stop = std::chrono::system_clock::now();
+
+        std::cout << "Render complete: \n";
+        std::cout << "Time taken: " << std::chrono::duration_cast<std::chrono::hours>(stop - start).count() << " hours\n";
+        std::cout << "          : " << std::chrono::duration_cast<std::chrono::minutes>(stop - start).count() << " minutes\n";
+        std::cout << "          : " << std::chrono::duration_cast<std::chrono::seconds>(stop - start).count() << " seconds\n";
+
+        return num;
     }
 
     Renderer r;

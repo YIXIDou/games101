@@ -2,6 +2,7 @@
 #include <vector>
 #include <string>
 #include "Scene.hpp"
+#include "PhotonMap.hpp"
 #include "PPM.hpp"
 
 inline float deg2rad(const float &deg) { return deg * M_PI / 180.0; }
@@ -275,26 +276,27 @@ bool PPM::PPMRander(const Scene &scene, std::vector<Vector3f> &framebuffer)
 
     // 3.1 做一批可查询的落点
     std::vector<Photon> photons;
-    const size_t testTimes = 100000; // 每轮发射光子数
-    const size_t maxPasses = 20;     // 迭代轮次
+    const size_t testTimes = 250000; // 每轮发射光子数
+    const size_t maxPasses = 120;    // 迭代轮次
 
     int totalEmitted = 0;
+    PhotonMap photonMap;
     for (size_t pass = 1; pass <= maxPasses; pass++)
     {
         std::cout << "当前光子轮次:" << pass << std::endl;
         // 4.1 发射光子
         int emitted = tracePhotonBatch(scene, testTimes, photons);
         totalEmitted += emitted;
-        
+        photonMap.reset(photons);
 #pragma omp parallel for schedule(static)
         for (size_t i = 0; i < hitPoints.size(); ++i)
         {
             HitPoint &point = hitPoints[i];
             Vector3f deltaTau(0.f);
-            const int M = gatherPhotons(photons, point, deltaTau);
+            const int M = gatherPhotons(photons, point, deltaTau, photonMap);
             updateHitPoint(point, deltaTau, M);
         }
-        if (pass == 1 || pass == 4 || pass == maxPasses)
+        if (pass == 30 || pass == 60 || pass == 90 || pass == maxPasses)
         {
             if (!writeSnapshot(scene, framebuffer, hitPoints, totalEmitted, pass))
                 return false;
@@ -322,23 +324,23 @@ int PPM::tracePhotonBatch(const Scene &scene, const size_t &photonBudget, std::v
     return emitted;
 }
 
-int PPM::gatherPhotons(const std::vector<Photon> &photons, const HitPoint &hitPoint, Vector3f &deltaTau)
+int PPM::gatherPhotons(const std::vector<Photon> &photons, const HitPoint &hitPoint, Vector3f &deltaTau, PhotonMap &photonMap)
 {
     int m = 0;
     const Vector3f kd_PI = hitPoint.Kd / M_PI;
     const float r_2 = hitPoint.radius * hitPoint.radius;
-    for (size_t i = 0; i < photons.size(); i++)
+    std::vector<size_t> validPhotons = photonMap.findInRadius(photons, hitPoint.position, r_2);
+    for (size_t id : validPhotons)
     {
-        Vector3f delta = photons[i].position - hitPoint.position;
+        Vector3f delta = photons[id].position - hitPoint.position;
         // 光子筛选
-        if (dotProduct(delta, delta) > r_2 ||                        // 不在范围内的光子
-                                                                     // TODO:后续切换光子图 使用 KD-Tree 后需要优化
-            dotProduct(hitPoint.normal, photons[i].normal) < 0.9f || // 法线方向差异较大
-            dotProduct(hitPoint.normal, photons[i].wi) <= 0)         // 不是从正面飞来的光子
+        if (
+            dotProduct(hitPoint.normal, photons[id].normal) < 0.9f || // 法线方向差异较大
+            dotProduct(hitPoint.normal, photons[id].wi) <= 0)         // 不是从正面飞来的光子
         {
             continue;
         }
-        deltaTau += photons[i].flux * kd_PI;
+        deltaTau += photons[id].flux * kd_PI;
         m++;
     }
     return m;

@@ -33,7 +33,14 @@
     ],
     "buildPresets": [
         {"name": "ucrt-debug", "configurePreset": "ucrt-debug"},
-        {"name": "ucrt-release", "configurePreset": "ucrt-release"}
+        {"name": "ucrt-release", "configurePreset": "ucrt-release"},
+        {
+            "name": "ucrt-render-photons",
+            "displayName": "FinalProject - Render Photons (Release)",
+            "inherits": "ucrt-release",
+            "targets": ["render-photons"],
+            "environment": {"OMP_NUM_THREADS": "8"}
+        }
     ],
     "testPresets": [
         {

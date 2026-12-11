@@ -38,6 +38,42 @@
             "problemMatcher": []
         },
         {
+            "label": "FinalProject: Configure Release",
+            "type": "process",
+            "command": "C:/msys64/ucrt64/bin/cmake.exe",
+            "args": [
+                "--preset",
+                "ucrt-release"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/FinalProject/finalproject_code",
+                "env": {
+                    "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
+                }
+            },
+            "problemMatcher": []
+        },
+        {
+            "label": "FinalProject: PPM 渲染（Release）",
+            "type": "process",
+            "command": "C:/msys64/ucrt64/bin/cmake.exe",
+            "args": [
+                "--build",
+                "--preset",
+                "ucrt-render-photons"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/FinalProject/finalproject_code",
+                "env": {
+                    "PATH": "C:/msys64/ucrt64/bin;${env:PATH}"
+                }
+            },
+            "dependsOn": "FinalProject: Configure Release",
+            "problemMatcher": [
+                "$gcc"
+            ]
+        },
+        {
             "label": "Assignment7: Configure Debug",
             "type": "process",
             "command": "C:/msys64/ucrt64/bin/cmake.exe",

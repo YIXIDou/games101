@@ -12,12 +12,21 @@ target_sources(RayTracing PRIVATE
     Scene.cpp
     Vector.cpp
     PPM.cpp
+    PhotonMap.cpp
 )
 
 find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(RayTracing PRIVATE OpenMP::OpenMP_CXX)
 endif()
+
+add_custom_target(render-photons
+    COMMAND $<TARGET_FILE:RayTracing> --render-photons
+    DEPENDS RayTracing
+    WORKING_DIRECTORY "$<TARGET_FILE_DIR:RayTracing>"
+    USES_TERMINAL
+    VERBATIM
+)
 
 # Smoke test for startup, model loading and BVH construction.
 include(CTest)
